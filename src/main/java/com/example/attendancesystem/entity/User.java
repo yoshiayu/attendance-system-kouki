@@ -1,35 +1,43 @@
 package com.example.attendancesystem.entity;
 
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "users")
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = true, length = 50)
     private String username;
 
-    @Column(nullable = false)
-    private String password;
+    // JPAがデータベースからオブジェクトを作るためのコンストラクタ
+    public User() {
+    }
 
-    @Column(nullable = false)
-    private String role;
+    public User(String username) {
+        this.username = username;
+    }
 
-    @Column(unique = true)
-    private String email;
+    public Long getId() {
+        return id;
+    }
 
-    @Column(name = "slack_webhook")
-    private String slackWebhook;
+    public void setId(Long id) {
+        this.id = id;
+    }
 
-    @Column(nullable = false)
-    private boolean enabled = true;
+    public String getUsername() {
+        return username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
 }

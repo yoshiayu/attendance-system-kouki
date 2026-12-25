@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>社員選択 | 勤怠管理</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<main class="container">
+    <h1>勤怠管理システム</h1>
+    <p class="notice">学習用サンプルです。認証機能は未実装のため、架空の社員データだけを使ってください。</p>
+    <p class="error-message" role="alert" th:if="${error}" th:text="${error}"></p>
+    <h2>社員を選択</h2>
+    <form th:action="@{/attendance}" method="get">
+        <label for="userId">社員名</label>
+        <select id="userId" name="userId" required>
+            <option value="">選択してください</option>
+            <option th:each="user : ${users}" th:value="${user.id}" th:text="${user.username}"></option>
+        </select>
+        <button type="submit">打刻画面へ</button>
+    </form>
+    <p><a th:href="@{/attendance/list}">全社員の勤怠一覧</a></p>
+</main>
+</body>
+</html>

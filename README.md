@@ -1,422 +1,167 @@
-# attendance-system-kouki — 勤怠管理システム（後期版）
+# 勤怠管理システム（後期審査会・Spring Boot基礎サンプル）
 
-**出勤／退勤／休憩の打刻**、**勤怠履歴の参照**、**残業・休暇申請ワークフロー**、**シフト管理**、**CSV 出力**、**ダッシュボード**を備えた学習用 Web アプリです。  
-後期課題向けに **Spring Boot 3 + Spring Security + Spring Data JPA + Thymeleaf** を前提とした構成例でまとめています。
+テーマが決まらないチームが、動くサンプルを読み解き、自分たちで要件を考え、機能を追加するための出発点です。完成品を提出する課題ではありません。
 
-> **注**: 本 README はテンプレートです。実際のクラス名・パス構成が異なる場合は読み替えてください。Mermaid のコードブロックは **`mermaid`（小文字）** を使用し、行内コメント（`--`）は使っていません。
+## 1. 実装済みの機能
 
----
+- 社員選択（架空の社員A・B・C）
+- 出勤・退勤・休憩開始・休憩終了の打刻
+- 社員別の勤怠履歴と全社員の勤怠一覧
+- 二重打刻・不正な打刻順序の防止
+- PostgreSQLへの保存（再起動しても記録は消えません）
 
-## 目次
+**注意：ログイン・認証・権限管理はありません。** 社員選択は本人確認ではなく、誰でも架空の社員を選択できます。ローカルPC（127.0.0.1）専用の教材であり、実データや外部公開には使わないでください。
+1日1勤怠、同日内の勤務、休憩は1回まで（休憩なしも可）をサンプルの仕様とします。夜勤・日付をまたぐ勤務・同時打刻への対策・修正申請は追加課題です。
 
-- [機能](#機能)
-- [アーキテクチャ](#アーキテクチャ)
-- [ディレクトリ構成](#ディレクトリ構成)
-- [セットアップと起動](#セットアップと起動)
-- [サンプルアカウント](#サンプルアカウント)
-- [ユーザーストーリー](#ユーザーストーリー)
-- [ユースケース図（Mermaid）](#ユースケース図mermaid)
-- [画面遷移図（Mermaid）](#画面遷移図mermaid)
-- [ER 図（Mermaid）](#er-図mermaid)
-- [クラス図（Mermaid）](#クラス図mermaid)
-- [クラス設計表（責務・主要メソッド）](#クラス設計表責務主要メソッド)
-- [用語辞書](#用語辞書)
-- [ライセンス](#ライセンス)
+## 2. 使用技術
 
----
+| 項目 | 技術 |
+| --- | --- |
+| 言語 | Java 21 |
+| ビルド | Gradle 8.14.3（Groovy DSL・Wrapper） |
+| フレームワーク | Spring Boot 3.5.8 / Spring MVC |
+| DB | PostgreSQL 15以上 / Spring Data JPA |
+| 画面 | HTML / CSS / Thymeleaf |
 
-## 機能
+Lombok、Spring Security、REST API、Stream API、ラムダ式はメインコードでは使用しません。GET・POSTはそれぞれ明示し、getter / setter、コンストラクタを通常のJavaで記述します。
 
-**従業員**
-- 出勤／退勤／休憩開始／休憩終了の打刻
-- 自分の勤怠履歴の検索・閲覧（期間・並び順）
-- 休暇申請（有給・代休 等）とステータス確認
-- 残業申請（時間外）とステータス確認
+## 3. 起動手順
 
-**管理者**
-- 全社員の勤怠一覧（フィルタ／ソート）
-- 休暇・残業申請の承認／却下
-- シフト（勤務日・時間帯）管理
-- CSV 出力（期間・部署・ユーザーなど条件付き）
-- ユーザー管理（権限／有効化）
-- ダッシュボード（本日出勤状況／申請件数／残業集計）
+### 事前準備
 
----
+Java 21とPostgreSQLをインストールし、PostgreSQLを起動してください。Gradleの個別インストールは不要です。初回はWrapper・依存ライブラリの取得にインターネット接続が必要です。
 
-## アーキテクチャ
+### DB作成（初回のみ）
 
-- **言語／ランタイム**: Java 17+
-- **フレームワーク**: Spring Boot 3, Spring MVC, Spring Security, Spring Data JPA
-- **テンプレート**: Thymeleaf（`templates/*.html`）
-- **DB**: PostgreSQL（`schema.sql` / `data.sql` で初期化）
-- **ビルド**: Maven
-- **構成パターン**: Entity / Repository / Service / Controller / Config / View
+旧版のDBと混ざらないよう、**新しいデータベース**を使います。pgAdminのQuery Tool、または管理権限を持つユーザーでpsqlを開き、以下を個別に実行してください。すでに同名のロールやDBがある場合は再作成せず、接続情報を確認してください。
 
----
+```sql
+CREATE ROLE attendance_app WITH LOGIN PASSWORD '自分で決めた学習用パスワード';
+CREATE DATABASE attendance_kouki_db OWNER attendance_app;
+```
 
-## ディレクトリ構成
+`src/main/resources/application.properties` の初期値はホスト localhost、ポート5432、DB名 attendance_kouki_db、ユーザー attendance_app です。変更が必要なら自分の環境に合わせてください。パスワードは環境変数 DB_PASSWORD で渡します（GitHubにコミットしないこと）。
+
+macOS / Linux:
+```bash
+git clone https://github.com/yoshiayu/attendance-system-kouki.git
+cd attendance-system-kouki
+export DB_PASSWORD='自分で決めた学習用パスワード'
+./gradlew bootRun
+```
+
+Windows PowerShell:
+```powershell
+git clone https://github.com/yoshiayu/attendance-system-kouki.git
+cd attendance-system-kouki
+$env:DB_PASSWORD = '自分で決めた学習用パスワード'
+.\gradlew.bat bootRun
+```
+
+講師確認用ブランチで試す場合は、clone後に `git switch education/spring-basics-gradle` を実行してください。mainにマージされた後は不要です。
+
+ブラウザで http://127.0.0.1:8080 を開きます。停止は Ctrl+C です。
+`schema.sql` と `data.sql` でテーブルと架空の社員データを初期化します。再起動時は既存のデータを削除しません。
+
+起動できない場合:
+- `java -version` でJava 21を確認
+- PostgreSQLが起動しているか、DB名・ロール名・パスワードを確認
+- 8080番ポートを別アプリが使っていないか確認
+- IDEではMavenではなく Gradle プロジェクトとしてインポート
+
+## 4. ディレクトリ構成
 
 ```text
 attendance-system-kouki/
-├─ pom.xml
-├─ src/
-│  └─ main/
-│     ├─ java/com/example/attendance/
-│     │  ├─ AttendanceSystemApplication.java
-│     │  ├─ config/
-│     │  │  └─ SecurityConfig.java
-│     │  ├─ controller/
-│     │  │  ├─ AuthController.java
-│     │  │  ├─ EmployeeController.java
-│     │  │  ├─ AdminController.java
-│     │  │  └─ ApiController.java
-│     │  ├─ entity/
-│     │  │  ├─ User.java
-│     │  │  ├─ Attendance.java
-│     │  │  ├─ Shift.java
-│     │  │  └─ LeaveRequest.java
-│     │  ├─ repository/
-│     │  │  ├─ UserRepository.java
-│     │  │  ├─ AttendanceRepository.java
-│     │  │  ├─ ShiftRepository.java
-│     │  │  └─ LeaveRequestRepository.java
-│     │  └─ service/
-│     │     ├─ AttendanceService.java
-│     │     ├─ ShiftService.java
-│     │     └─ LeaveService.java
-│     └─ resources/
-│        ├─ application.properties
-│        ├─ schema.sql
-│        ├─ data.sql
-│        ├─ static/css/style.css
-│        └─ templates/
-│           ├─ login.html
-│           ├─ dashboard_employee.html
-│           ├─ dashboard_admin.html
-│           ├─ attendance_punch.html
-│           ├─ attendance_history.html
-│           ├─ leave_list.html
-│           ├─ leave_apply.html
-│           ├─ admin_attendance_list.html
-│           ├─ admin_approvals.html
-│           ├─ admin_shifts.html
-│           └─ admin_users.html
+├── build.gradle
+├── settings.gradle
+├── gradlew / gradlew.bat
+├── gradle/wrapper/
+├── docs/
+│   ├── development-task.md
+│   └── test-checklist.md
+└── src/
+    ├── main/
+    │   ├── java/com/example/attendancesystem/
+    │   │   ├── AttendanceSystemCompleteApplication.java
+    │   │   ├── controller/AttendanceController.java
+    │   │   ├── service/AttendanceService.java
+    │   │   ├── repository/
+    │   │   │   ├── AttendanceRepository.java
+    │   │   │   └── UserRepository.java
+    │   │   └── entity/
+    │   │       ├── Attendance.java
+    │   │       └── User.java
+    │   └── resources/
+    │       ├── application.properties
+    │       ├── schema.sql / data.sql
+    │       ├── static/css/style.css
+    │       └── templates/
+    │           ├── index.html
+    │           ├── employee_dashboard.html
+    │           └── admin_dashboard.html
+    └── test/java/...
 ```
 
-## セットアップと起動
-1) 事前準備
- - Java 17+
- - Maven 3.9+
- - PostgreSQL 15+
+## 5. 処理の流れを理解する
 
-2) DB 接続設定（環境に合わせて修正）
- - src/main/resources/application.properties:
-```text
-spring.datasource.url=jdbc:postgresql://localhost:5432/attendance_db
-spring.datasource.username=attendance_app
-spring.datasource.password=password
-
-spring.jpa.hibernate.ddl-auto=none
-spring.sql.init.mode=always
-spring.sql.init.schema-locations=classpath:/schema.sql
-spring.sql.init.data-locations=classpath:/data.sql
-
-server.port=8080
-```
-
-3) スキーマ初期化（例）
- - schema.sql
-```text
-CREATE TABLE users(
-  id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  email VARCHAR(255) UNIQUE NOT NULL,
-  password VARCHAR(255) NOT NULL,
-  role VARCHAR(20) NOT NULL,      -- EMPLOYEE / ADMIN
-  enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE attendance(
-  id SERIAL PRIMARY KEY,
-  user_id INT NOT NULL REFERENCES users(id),
-  work_date DATE NOT NULL,
-  check_in TIMESTAMP,
-  check_out TIMESTAMP,
-  break_start TIMESTAMP,
-  break_end TIMESTAMP,
-  note TEXT
-);
-
-CREATE TABLE shift(
-  id SERIAL PRIMARY KEY,
-  user_id INT NOT NULL REFERENCES users(id),
-  work_date DATE NOT NULL,
-  start_time TIME,
-  end_time TIME
-);
-
-CREATE TABLE leave_request(
-  id SERIAL PRIMARY KEY,
-  user_id INT NOT NULL REFERENCES users(id),
-  type VARCHAR(20) NOT NULL,      -- PAID / COMP / SICK
-  from_date DATE NOT NULL,
-  to_date DATE NOT NULL,
-  hours NUMERIC(5,2),
-  status VARCHAR(20) NOT NULL,    -- PENDING / APPROVED / REJECTED
-  reason TEXT,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-```
-4) 起動
-```text
-mvn spring-boot:run
-# → http://localhost:8080/
-```
-
-## サンプルアカウント
-| 役割       | メール                                           | パスワード     |
-| -------- | --------------------------------------------- | --------- |
-| ADMIN    | [admin@example.com](mailto:admin@example.com) | adminpass |
-| EMPLOYEE | [taro@example.com](mailto:taro@example.com)   | password  |
-
-## ユーザーストーリー
- - 従業員として、スマホでワンタップ打刻し、履歴・残業・休暇申請まで完結したい。
- - 管理者として、本日の出勤状況を把握し、申請を承認、シフト確定、月次CSVを出力したい。
-
-## ユースケース図
 ```mermaid
 flowchart LR
-  classDef actor fill:#eef3ff,stroke:#3355ff,stroke-width:1px,color:#002255,font-weight:bold;
-
-  EMP["従業員"]:::actor
-  ADM["管理者"]:::actor
-
-  UC1((打刻：出勤/退勤/休憩))
-  UC2((勤怠履歴の閲覧))
-  UC3((残業/休暇申請))
-  UC4((勤怠一覧の確認))
-  UC5((申請の承認/却下))
-  UC6((シフト管理))
-  UC7((CSV出力))
-  UC8((ユーザー管理))
-
-  EMP --> UC1
-  EMP --> UC2
-  EMP --> UC3
-
-  ADM --> UC4
-  ADM --> UC5
-  ADM --> UC6
-  ADM --> UC7
-  ADM --> UC8
+    B[ブラウザ] --> C[Controller]
+    C --> S[Service]
+    S --> R[Repository]
+    R --> DB[(PostgreSQL)]
+    DB --> R
+    R --> S
+    S --> C
+    C --> V[Thymeleaf]
+    V --> B
 ```
 
-## 画面遷移図
-```mermaid
-flowchart TB
-  Login["/login ログイン"] -->|EMPLOYEE| EmpDash["従業員ダッシュボード"]
-  Login -->|ADMIN| AdmDash["管理者ダッシュボード"]
-  Login -->|失敗| LoginErr["エラー表示"]
+| 層 | 役割 |
+| --- | --- |
+| Controller | リクエストを受け取り、Serviceを呼び、画面遷移を決める |
+| Service | 打刻のルールや処理順序を判断する |
+| Repository | DBへの検索・保存を行う |
+| Entity | DBの行をJavaのオブジェクトとして表す |
+| Thymeleaf | Modelから受け取った値でHTMLを表示する |
 
-  EmpDash --> Punch["打刻画面（出勤/退勤/休憩）"]
-  EmpDash --> MyHist["勤怠履歴（期間検索）"]
-  EmpDash --> MyLeave["申請（残業/休暇）"]
+| HTTP | URL | 内容 |
+| --- | --- | --- |
+| GET | / | 社員選択 |
+| GET | /attendance?userId=1 | 打刻画面・社員別履歴 |
+| POST | /attendance/punch | userId と type を受け取り打刻 |
+| GET | /attendance/list | 全社員の勤怠一覧 |
 
-  AdmDash --> AttList["勤怠一覧（フィルタ/ソート）"]
-  AdmDash --> Approvals["申請承認/却下"]
-  AdmDash --> ShiftMgmt["シフト管理"]
-  AdmDash --> Csv["CSV出力"]
-  AdmDash --> UserMgmt["ユーザー管理"]
+出勤ボタンのHTMLから、POSTのController → Serviceのif文 → Repositoryのsave → DB → リダイレクト → GET表示まで、順番にコードを読んで説明できるようにしてください。
 
-  Punch --> EmpDash
-  MyHist --> EmpDash
-  MyLeave --> EmpDash
+### ER図
 
-  AttList --> AdmDash
-  Approvals --> AdmDash
-  ShiftMgmt --> AdmDash
-  Csv --> AdmDash
-  UserMgmt --> AdmDash
-```
-
-## ER 図
 ```mermaid
 erDiagram
-  USERS {
-    int      id
-    string   name
-    string   email
-    string   password
-    string   role
-    boolean  enabled
-    datetime created_at
-  }
-
-  ATTENDANCE {
-    int      id
-    int      user_id
-    date     work_date
-    datetime check_in
-    datetime check_out
-    datetime break_start
-    datetime break_end
-    string   note
-  }
-
-  SHIFT {
-    int      id
-    int      user_id
-    date     work_date
-    time     start_time
-    time     end_time
-  }
-
-  LEAVE_REQUEST {
-    int      id
-    int      user_id
-    string   type
-    date     from_date
-    date     to_date
-    float    hours
-    string   status
-    string   reason
-    datetime created_at
-    datetime updated_at
-  }
-
-  USERS ||--o{ ATTENDANCE : has
-  USERS ||--o{ SHIFT : has
-  USERS ||--o{ LEAVE_REQUEST : has
+    USERS {
+        bigint id PK
+        varchar username UK
+    }
+    ATTENDANCE {
+        bigint id PK
+        bigint user_id FK
+        date record_date
+        timestamp check_in_time
+        timestamp check_out_time
+        timestamp break_start_time
+        timestamp break_end_time
+    }
+    USERS ||--o{ ATTENDANCE : has
 ```
 
-## クラス図
-```mermaid
-classDiagram
-  class User {
-    +Long id
-    +String name
-    +String email
-    +String password
-    +String role
-    +boolean enabled
-    +LocalDateTime createdAt
-  }
+users.id と attendance.user_id が対応します。user_id と record_date の組み合わせは一意です。
 
-  class Attendance {
-    +Long id
-    +User user
-    +LocalDate workDate
-    +LocalDateTime checkIn
-    +LocalDateTime checkOut
-    +LocalDateTime breakStart
-    +LocalDateTime breakEnd
-    +String note
-  }
+## 6. 学生への課題
 
-  class Shift {
-    +Long id
-    +User user
-    +LocalDate workDate
-    +LocalTime startTime
-    +LocalTime endTime
-  }
+まず基本機能を動作確認し、チームで解決したい課題を決めてください。既存機能をそのまま提出するだけではなく、要件定義 → 設計 → 開発 → テストを行います。
 
-  class LeaveRequest {
-    +Long id
-    +User user
-    +String type
-    +LocalDate fromDate
-    +LocalDate toDate
-    +Double hours
-    +String status
-    +String reason
-    +LocalDateTime createdAt
-    +LocalDateTime updatedAt
-  }
+- [追加開発の進め方・機能候補](docs/development-task.md)
+- [基本機能の確認項目](docs/test-checklist.md)
 
-  class UserRepository
-  class AttendanceRepository
-  class ShiftRepository
-  class LeaveRequestRepository
-
-  class AttendanceService {
-    +void punchIn(Long userId)
-    +void punchOut(Long userId)
-    +void breakStart(Long userId)
-    +void breakEnd(Long userId)
-    +java.util.List findByUserAndRange(Long userId, java.time.LocalDate from, java.time.LocalDate to)
-  }
-
-  class ShiftService {
-    +void upsert(Long userId, java.time.LocalDate date, java.time.LocalTime start, java.time.LocalTime end)
-  }
-
-  class LeaveService {
-    +Long apply(Long userId, String type, java.time.LocalDate from, java.time.LocalDate to, Double hours, String reason)
-    +void approve(Long requestId)
-    +void reject(Long requestId, String reason)
-  }
-
-  class AuthController
-  class EmployeeController
-  class AdminController
-  class ApiController
-  class SecurityConfig
-  class AttendanceSystemApplication
-
-  Attendance --> User
-  Shift --> User
-  LeaveRequest --> User
-
-  UserRepository --> User
-  AttendanceRepository --> Attendance
-  ShiftRepository --> Shift
-  LeaveRequestRepository --> LeaveRequest
-
-  AttendanceService --> AttendanceRepository
-  ShiftService --> ShiftRepository
-  LeaveService --> LeaveRequestRepository
-
-  EmployeeController --> AttendanceService
-  EmployeeController --> LeaveService
-  AdminController --> AttendanceService
-  AdminController --> LeaveService
-  AdminController --> ShiftService
-  ApiController --> AttendanceService
-  ApiController --> LeaveService
-  AuthController --> SecurityConfig
-```
-
-## クラス設計表（責務・主要メソッド）
-| クラス                  | 役割（責務）        | 主要メソッド                                                | 共同作業相手                                              |
-| -------------------- | ------------- | ----------------------------------------------------- | --------------------------------------------------- |
-| `User`               | ユーザー（従業員/管理者） | getter/setter                                         | `UserRepository`                                    |
-| `Attendance`         | 勤怠打刻レコード      | getter/setter                                         | `AttendanceRepository`, `User`                      |
-| `Shift`              | シフトレコード       | getter/setter                                         | `ShiftRepository`, `User`                           |
-| `LeaveRequest`       | 休暇/残業申請       | getter/setter                                         | `LeaveRequestRepository`, `User`                    |
-| `AttendanceService`  | 打刻・勤怠照会ロジック   | `punchIn/out`, `breakStart/end`, `findByUserAndRange` | `AttendanceRepository`                              |
-| `ShiftService`       | シフト管理ロジック     | `upsert`                                              | `ShiftRepository`                                   |
-| `LeaveService`       | 申請ワークフロー      | `apply`, `approve`, `reject`                          | `LeaveRequestRepository`                            |
-| `EmployeeController` | 従業員向け機能       | 画面/APIハンドラ                                            | `AttendanceService`, `LeaveService`                 |
-| `AdminController`    | 管理者機能         | 一覧/承認/CSV/シフト/ユーザー                                    | `AttendanceService`, `LeaveService`, `ShiftService` |
-| `ApiController`      | JSON API（任意）  | 参照/集計                                                 | サービス各種                                              |
-| `AuthController`     | 認証画面          | `/login`, `/logout`                                   | `SecurityConfig`                                    |
-| `SecurityConfig`     | 認証/認可設定       | `SecurityFilterChain`                                 | すべて                                                 |
-
-## 用語辞書
-| 用語       | 意味                        |
-| -------- | ------------------------- |
-| 打刻       | 出勤・退勤・休憩開始・休憩終了の時刻を記録すること |
-| 勤怠履歴     | 指定期間内の打刻記録                |
-| 申請       | 従業員が起票する休暇/残業の申請（承認フロー有り） |
-| シフト      | 勤務予定（開始/終了時刻）             |
-| 役割（role） | `EMPLOYEE` / `ADMIN`      |
-| CSV 出力   | 条件に応じた勤怠・申請データのダウンロード     |
-
-## ライセンス
- - 教育目的のサンプル。必要に応じてプロジェクト方針に合わせて追記してください。
-```text
-::contentReference[oaicite:0]{index=0}
-```
+講師向けのService単体テストは `./gradlew test`（Windows: `.\gradlew.bat test`）で実行できます。DB不要です。テストコードのMockitoはメイン機能の学習対象外です。
