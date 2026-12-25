@@ -11,9 +11,10 @@ import java.util.Optional;
 
 @Repository
 public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
-    List<Attendance> findByUserOrderByRecordDateDesc(User user);
+    // メソッド名からSpring Data JPAが検索処理を作る
     Optional<Attendance> findByUserAndRecordDate(User user, LocalDate recordDate);
-    List<Attendance> findByUserId(Long userId);
-    List<Attendance> findByRecordDateBetween(LocalDate startDate, LocalDate endDate);
-    List<Attendance> findByUserIdAndRecordDateBetween(Long userId, LocalDate startDate, LocalDate endDate);
+
+    List<Attendance> findByUserOrderByRecordDateDesc(User user);
+
+    List<Attendance> findAllByOrderByRecordDateDescIdDesc();
 }

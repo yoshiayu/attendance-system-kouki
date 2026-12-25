@@ -3,64 +3,35 @@ package com.example.attendancesystem.service;
 import com.example.attendancesystem.entity.Attendance;
 import com.example.attendancesystem.entity.User;
 import com.example.attendancesystem.repository.AttendanceRepository;
+import com.example.attendancesystem.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class AttendanceService {
-
     private final AttendanceRepository attendanceRepository;
+    private final UserRepository userRepository;
 
-    public AttendanceService(AttendanceRepository attendanceRepository) {
+    @Autowired
+    public AttendanceService(AttendanceRepository attendanceRepository, UserRepository userRepository) {
         this.attendanceRepository = attendanceRepository;
+        this.userRepository = userRepository;
     }
 
-    @Transactional
-    public Attendance punch(User user, String type) {
-        LocalDate today = LocalDate.now();
-        Optional<Attendance> existingAttendance = attendanceRepository.findByUserAndRecordDate(user, today);
+    public List<User> getUsers() {
+        return userRepository.findAllByOrderByIdAsc();
+    }
 
-        Attendance attendance;
-        if (existingAttendance.isPresent()) {
-            attendance = existingAttendance.get();
-        } else {
-            attendance = new Attendance();
-            attendance.setUser(user);
-            attendance.setRecordDate(today);
-        }
+    public User getUser(Long userId) {
+        return userRepository.findById(userId).orElse(null);
+    }
 
-        switch (type) {
-            case "check_in":
-                if (attendance.getCheckInTime() == null) {
-                    attendance.setCheckInTime(LocalDateTime.now());
-                }
-                break;
-            case "check_out":
-                if (attendance.getCheckOutTime() == null) {
-                    attendance.setCheckOutTime(LocalDateTime.now());
-                }
-                break;
-            case "break_start":
-                if (attendance.getBreakStartTime() == null) {
-                    attendance.setBreakStartTime(LocalDateTime.now());
-                }
-                break;
-            case "break_end":
-                if (attendance.getBreakEndTime() == null) {
-                    attendance.setBreakEndTime(LocalDateTime.now());
-                }
-                break;
-            default:
-                throw new IllegalArgumentException("Invalid punch type: " + type);
-        }
-
-        return attendanceRepository.save(attendance);
+    public Attendance getTodayAttendance(User user) {
+        return attendanceRepository.findByUserAndRecordDate(user, LocalDate.now()).orElse(null);
     }
 
     public List<Attendance> getUserAttendance(User user) {
@@ -68,36 +39,54 @@ public class AttendanceService {
     }
 
     public List<Attendance> getAllAttendance() {
-        return attendanceRepository.findAll();
+        return attendanceRepository.findAllByOrderByRecordDateDescIdDesc();
     }
 
-    public Optional<Attendance> getAttendanceById(Long id) {
-        return attendanceRepository.findById(id);
-    }
+    // 正常な打刻だけDBに保存する。エラー時は理由を画面に返す。
+    public String punch(User user, String type) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        Attendance attendance = attendanceRepository.findByUserAndRecordDate(user, today).orElse(null);
 
-    public List<Attendance> getAttendanceByUserId(Long userId) {
-        return attendanceRepository.findByUserId(userId);
-    }
+        if ("check_in".equals(type)) {
+            if (attendance != null) {
+                return "本日はすでに出勤しています。";
+            }
+            attendance = new Attendance(user, today);
+            attendance.setCheckInTime(now);
+        } else {
+            if (!"break_start".equals(type) && !"break_end".equals(type) && !"check_out".equals(type)) {
+                return "不正な打刻種別です。";
+            }
+            if (attendance == null || attendance.getCheckInTime() == null) {
+                return "先に出勤してください。";
+            }
+            if (attendance.getCheckOutTime() != null) {
+                return "本日はすでに退勤しています。";
+            }
 
-    public List<Attendance> getAttendanceByDateRange(LocalDate startDate, LocalDate endDate) {
-        return attendanceRepository.findByRecordDateBetween(startDate, endDate);
-    }
+            if ("break_start".equals(type)) {
+                if (attendance.getBreakStartTime() != null) {
+                    return "本日の休憩はすでに開始しています。";
+                }
+                attendance.setBreakStartTime(now);
+            } else if ("break_end".equals(type)) {
+                if (attendance.getBreakStartTime() == null) {
+                    return "先に休憩を開始してください。";
+                }
+                if (attendance.getBreakEndTime() != null) {
+                    return "本日の休憩はすでに終了しています。";
+                }
+                attendance.setBreakEndTime(now);
+            } else if ("check_out".equals(type)) {
+                if (attendance.getBreakStartTime() != null && attendance.getBreakEndTime() == null) {
+                    return "休憩を終了してから退勤してください。";
+                }
+                attendance.setCheckOutTime(now);
+            }
+        }
 
-    public List<Attendance> getAttendanceByUserIdAndDateRange(Long userId, LocalDate startDate, LocalDate endDate) {
-        return attendanceRepository.findByUserIdAndRecordDateBetween(userId, startDate, endDate);
-    }
-
-    public List<Attendance> detectAnomalies() {
-        // Simple anomaly detection: find records with missing check-out or very long hours
-        return attendanceRepository.findAll().stream()
-                .filter(att -> att.getCheckOutTime() == null ||
-                        (att.getCheckInTime() != null && att.getCheckOutTime() != null &&
-                                ChronoUnit.HOURS.between(att.getCheckInTime(), att.getCheckOutTime()) > 12)) // Example: more than 12 hours
-                .toList();
-    }
-
-    @Transactional
-    public Attendance saveAttendance(Attendance attendance) {
-        return attendanceRepository.save(attendance);
+        attendanceRepository.save(attendance);
+        return null;
     }
 }

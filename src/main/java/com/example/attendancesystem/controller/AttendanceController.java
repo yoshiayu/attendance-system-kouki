@@ -1,80 +1,71 @@
 package com.example.attendancesystem.controller;
 
-import com.example.attendancesystem.entity.Attendance;
 import com.example.attendancesystem.entity.User;
-import com.example.attendancesystem.repository.UserRepository;
 import com.example.attendancesystem.service.AttendanceService;
-import com.example.attendancesystem.service.FixRequestService;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.*;
-
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.Optional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
-@RequestMapping("/attendance")
 public class AttendanceController {
-
     private final AttendanceService attendanceService;
-    private final UserRepository userRepository;
-    private final FixRequestService fixRequestService;
 
-    public AttendanceController(AttendanceService attendanceService, UserRepository userRepository, FixRequestService fixRequestService) {
+    @Autowired
+    public AttendanceController(AttendanceService attendanceService) {
         this.attendanceService = attendanceService;
-        this.userRepository = userRepository;
-        this.fixRequestService = fixRequestService;
     }
 
-    @PostMapping("/punch")
-    public String punch(
-            @AuthenticationPrincipal UserDetails userDetails,
-            @RequestParam("type") String type) {
-
-        User currentUser = userRepository.findByUsername(userDetails.getUsername())
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        attendanceService.punch(currentUser, type);
-
-        return "redirect:/dashboard";
+    // GET: 社員選択画面を表示する
+    @GetMapping("/")
+    public String index(Model model) {
+        model.addAttribute("users", attendanceService.getUsers());
+        return "index";
     }
 
-    @GetMapping("/history")
-    public String showAttendanceHistory(@AuthenticationPrincipal UserDetails userDetails, Model model) {
-        User currentUser = userRepository.findByUsername(userDetails.getUsername())
-                .orElseThrow(() -> new RuntimeException("User not found"));
-        model.addAttribute("attendanceRecords", attendanceService.getUserAttendance(currentUser));
-        return "attendance_history";
-    }
-
-    @GetMapping("/history/{id}/request-fix")
-    public String showFixRequestForm(@PathVariable("id") Long attendanceId, Model model) {
-        Optional<Attendance> attendance = attendanceService.getAttendanceById(attendanceId);
-        if (attendance.isEmpty()) {
-            return "redirect:/attendance/history"; // Or show error
+    // GET: 選択した社員の打刻画面と履歴を表示する
+    @GetMapping("/attendance")
+    public String showAttendance(@RequestParam("userId") Long userId, Model model,
+                                 RedirectAttributes redirectAttributes) {
+        User user = attendanceService.getUser(userId);
+        if (user == null) {
+            redirectAttributes.addFlashAttribute("error", "社員が見つかりません。");
+            return "redirect:/";
         }
-        model.addAttribute("attendance", attendance.get());
-        return "fix_request_form";
+        model.addAttribute("user", user);
+        model.addAttribute("todayAttendance", attendanceService.getTodayAttendance(user));
+        model.addAttribute("attendanceRecords", attendanceService.getUserAttendance(user));
+        return "employee_dashboard";
     }
 
-    @PostMapping("/history/{id}/request-fix")
-    public String submitFixRequest(
-            @AuthenticationPrincipal UserDetails userDetails,
-            @PathVariable("id") Long attendanceId,
-            @RequestParam("newCheckInTime") LocalDateTime newCheckInTime,
-            @RequestParam("newCheckOutTime") LocalDateTime newCheckOutTime,
-            @RequestParam(value = "newBreakStartTime", required = false) LocalDateTime newBreakStartTime,
-            @RequestParam(value = "newBreakEndTime", required = false) LocalDateTime newBreakEndTime,
-            @RequestParam("reason") String reason) {
+    // POST: ボタンから受け取った打刻種別に応じて登録・更新する
+    @PostMapping("/attendance/punch")
+    public String punch(@RequestParam("userId") Long userId,
+                        @RequestParam("type") String type,
+                        RedirectAttributes redirectAttributes) {
+        User user = attendanceService.getUser(userId);
+        if (user == null) {
+            redirectAttributes.addFlashAttribute("error", "社員が見つかりません。");
+            return "redirect:/";
+        }
+        String error = attendanceService.punch(user, type);
+        if (error == null) {
+            redirectAttributes.addFlashAttribute("message", "打刻しました。");
+        } else {
+            redirectAttributes.addFlashAttribute("error", error);
+        }
+        // POSTの後はGETに戻す。画面の再読み込みによる二重送信を防ぐ。
+        redirectAttributes.addAttribute("userId", userId);
+        return "redirect:/attendance";
+    }
 
-        User currentUser = userRepository.findByUsername(userDetails.getUsername())
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        fixRequestService.createFixRequest(currentUser, attendanceId, newCheckInTime, newCheckOutTime, newBreakStartTime, newBreakEndTime, reason);
-
-        return "redirect:/attendance/history?success=fixRequestSubmitted";
+    // GET: 全社員の勤怠一覧を表示する（管理者権限は追加課題）
+    @GetMapping("/attendance/list")
+    public String list(Model model) {
+        model.addAttribute("allAttendanceRecords", attendanceService.getAllAttendance());
+        return "admin_dashboard";
     }
 }
